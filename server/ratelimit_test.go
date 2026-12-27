@@ -112,3 +112,36 @@ func TestClientIP_IPv6(t *testing.T) {
 		t.Errorf("clientIP IPv6: got %q, want %q", ip, "::1")
 	}
 }
+
+func TestClientIP_BehindProxy(t *testing.T) {
+	tests := []struct {
+		name       string
+		remoteAddr string
+		realIP     string
+		want       string
+	}{
+		{"loopback proxy, IPv4 client", "127.0.0.1:5000", "203.0.113.7", "203.0.113.7"},
+		{"loopback proxy, IPv6 client", "[::1]:5000", "2001:db8::7", "2001:db8::7"},
+		{"loopback without header", "127.0.0.1:5000", "", "127.0.0.1"},
+		{"loopback with invalid header", "127.0.0.1:5000", "not-an-ip", "127.0.0.1"},
+		{"direct client can't spoof", "198.51.100.9:5000", "203.0.113.7", "198.51.100.9"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+			r.RemoteAddr = tt.remoteAddr
+
+			// A forwarded-for value must never influence the result.
+			r.Header.Set("X-Forwarded-For", "192.0.2.1")
+
+			if tt.realIP != "" {
+				r.Header.Set("X-Real-IP", tt.realIP)
+			}
+
+			if got := clientIP(r); got != tt.want {
+				t.Errorf("clientIP: got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
