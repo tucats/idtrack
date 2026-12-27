@@ -101,14 +101,33 @@ func (rl *rateLimiter) clear(ip string) {
 	delete(rl.entries, ip)
 }
 
-// clientIP extracts the remote host from the request's RemoteAddr field,
-// stripping the port. It uses RemoteAddr (not X-Forwarded-For) because
-// idtrack is a directly-exposed server — trusting a forwarded header would
-// allow clients to spoof their IP and bypass rate limiting.
+// clientIP returns the address to rate-limit a request by.
+//
+// Normally that is the host from the request's RemoteAddr field, with the port
+// stripped. When idtrack runs behind a reverse proxy on the same machine,
+// however, every request arrives from the loopback address, and using it would
+// put all users in one bucket: ten bad guesses by anyone would lock everyone
+// out. So if, and only if, the direct peer is loopback, the X-Real-IP header
+// is used instead.
+//
+// A remote client that connects directly can't spoof this, because its peer
+// address isn't loopback. A client coming through the proxy can't either, as
+// long as the proxy overwrites the header, e.g. in nginx:
+//
+//	proxy_set_header X-Real-IP $remote_addr;
+//
+// X-Forwarded-For is deliberately not consulted: proxies commonly append to
+// it, which leaves client-supplied values at the front.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+
+	if peer := net.ParseIP(host); peer != nil && peer.IsLoopback() {
+		if real := net.ParseIP(r.Header.Get("X-Real-IP")); real != nil {
+			return real.String()
+		}
 	}
 
 	return host

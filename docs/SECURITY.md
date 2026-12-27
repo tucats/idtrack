@@ -78,6 +78,10 @@ After 10 consecutive failures within the window, `handleLogin` returns
 `429 Too Many Requests` with a `Retry-After: 60` header. The window resets to
 zero on successful login. The limiter uses `RemoteAddr` (not
 `X-Forwarded-For`) to prevent clients from spoofing their IP to bypass the limit.
+When the direct peer is a loopback address (a reverse proxy on the same machine),
+it uses the `X-Real-IP` header instead, so that users behind the proxy don't all
+share one limit. The proxy must overwrite that header, e.g. in nginx:
+`proxy_set_header X-Real-IP $remote_addr;`.
 Stale entries are evicted on each `allow()` call to bound memory use.
 
 Rate limiting is applied only to `POST /api/login`; the `auth` middleware (which
